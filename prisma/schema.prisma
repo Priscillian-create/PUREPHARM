@@ -1,0 +1,347 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider     = "mysql"
+  url          = env("DATABASE_URL")
+  relationMode = "prisma"
+}
+
+enum Role {
+  CUSTOMER
+  PHARMACIST
+  DELIVERY_RIDER
+  ADMIN
+  SUPER_ADMIN
+}
+
+enum OrderStatus {
+  PENDING
+  PROCESSING
+  APPROVED
+  PACKED
+  OUT_FOR_DELIVERY
+  DELIVERED
+  CANCELLED
+}
+
+enum PrescriptionStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CLARIFICATION_REQUIRED
+}
+
+enum PaymentStatus {
+  PENDING
+  PAID
+  FAILED
+  REFUNDED
+}
+
+enum DeliveryStatus {
+  RIDER_ASSIGNED
+  IN_TRANSIT
+  DELIVERED
+}
+
+model User {
+  id                 String          @id @default(cuid())
+  name               String?
+  email              String?         @unique
+  emailVerified      DateTime?
+  image              String?
+  passwordHash       String?
+  phone              String?         @unique
+  phoneVerified      Boolean         @default(false)
+  role               Role            @default(CUSTOMER)
+  loyaltyPoints      Int             @default(0)
+  referralCode       String?         @unique
+  accounts           Account[]
+  sessions           Session[]
+  orders             Order[]
+  prescriptions      Prescription[]
+  reviews            Review[]
+  addresses          Address[]
+  notifications      Notification[]
+  wishlist           WishlistItem[]
+  reminders          MedicineReminder[]
+  pharmacistMessages ChatMessage[]   @relation("PharmacistMessages")
+  customerMessages   ChatMessage[]   @relation("CustomerMessages")
+  createdAt          DateTime        @default(now())
+  updatedAt          DateTime        @updatedAt
+
+  @@map("PurelaUser")
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+  user              User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@map("PurelaAccount")
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("PurelaSession")
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+  @@map("PurelaVerificationToken")
+}
+
+model Category {
+  id          String     @id @default(cuid())
+  name        String     @unique
+  slug        String     @unique
+  parentId    String?
+  parent      Category?  @relation("CategoryTree", fields: [parentId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  children    Category[] @relation("CategoryTree")
+  products    Product[]
+  createdAt   DateTime   @default(now())
+
+  @@map("PurelaCategory")
+}
+
+model Product {
+  id                   String         @id @default(cuid())
+  name                 String
+  genericName          String         @default("")
+  brandName            String         @default("")
+  description          String         @db.Text
+  images               Json?
+  sku                  String         @unique @default(cuid())
+  barcode              String?        @unique
+  categoryId           String?
+  category             Category?      @relation(fields: [categoryId], references: [id], onUpdate: NoAction)
+  manufacturer         String         @default("")
+  supplierId           String?
+  supplier             Supplier?      @relation(fields: [supplierId], references: [id])
+  batchNumber          String         @default("")
+  expiryDate           DateTime       @default(now())
+  stockQuantity        Int            @default(0)
+  sellingPrice         Decimal        @default(0) @db.Decimal(10, 2)
+  discountPrice        Decimal?       @db.Decimal(10, 2)
+  prescriptionRequired Boolean        @default(false)
+  dosageInformation    String?        @db.Text
+  sideEffects          String?        @db.Text
+  storageInformation   String?        @db.Text
+  orderItems           OrderItem[]
+  reviews              Review[]
+  wishlist             WishlistItem[]
+  inventoryLogs        InventoryLog[]
+  reminders            MedicineReminder[]
+  createdAt            DateTime       @default(now())
+  updatedAt            DateTime       @updatedAt
+
+  @@map("PurelaProduct")
+}
+
+model Supplier {
+  id          String    @id @default(cuid())
+  name        String
+  contactName String?
+  email       String?
+  phone       String?
+  products    Product[]
+  createdAt   DateTime  @default(now())
+
+  @@map("PurelaSupplier")
+}
+
+model Order {
+  id              String             @id @default(cuid())
+  orderNumber     String             @unique @default(cuid())
+  userId          String?
+  user            User?              @relation(fields: [userId], references: [id])
+  guestEmail      String?
+  status          OrderStatus        @default(PENDING)
+  subtotal        Decimal            @default(0) @db.Decimal(10, 2)
+  discount        Decimal            @default(0) @db.Decimal(10, 2)
+  deliveryFee     Decimal            @default(0) @db.Decimal(10, 2)
+  total           Decimal            @default(0) @db.Decimal(10, 2)
+  couponCode      String?
+  deliveryMethod  String             @default("NATIONWIDE")
+  scheduledFor    DateTime?
+  items           OrderItem[]
+  payment         Payment?
+  prescriptionId  String?
+  prescription    Prescription?      @relation(fields: [prescriptionId], references: [id])
+  delivery        DeliveryTracking?
+  addressId       String?
+  address         Address?           @relation(fields: [addressId], references: [id])
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+
+  @@map("PurelaOrder")
+}
+
+model OrderItem {
+  id        String   @id @default(cuid())
+  orderId   String
+  order     Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  productId String
+  product   Product  @relation(fields: [productId], references: [id], onUpdate: NoAction)
+  quantity  Int
+  price     Decimal  @db.Decimal(10, 2)
+
+  @@map("PurelaOrderItem")
+}
+
+model Prescription {
+  id              String             @id @default(cuid())
+  userId          String?
+  user            User?              @relation(fields: [userId], references: [id])
+  files           Json?
+  note            String?
+  status          PrescriptionStatus @default(PENDING)
+  pharmacistId    String?
+  pharmacistNote  String?
+  orders          Order[]
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @default(now()) @updatedAt
+
+  @@map("PurelaPrescription")
+}
+
+model Review {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id])
+  productId String
+  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  rating    Int
+  comment   String
+  createdAt DateTime @default(now())
+
+  @@map("PurelaReview")
+}
+
+model Address {
+  id         String  @id @default(cuid())
+  userId     String?
+  user       User?   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  label      String
+  line1      String  @default("")
+  line2      String?
+  city       String
+  state      String  @default("")
+  postalCode String?
+  country    String  @default("US")
+  orders     Order[]
+
+  @@map("PurelaAddress")
+}
+
+model Payment {
+  id              String        @id @default(cuid())
+  orderId         String        @unique
+  order           Order         @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  provider        String
+  providerRef     String?
+  status          PaymentStatus @default(PENDING)
+  amount          Decimal       @db.Decimal(10, 2)
+  createdAt       DateTime      @default(now())
+
+  @@map("PurelaPayment")
+}
+
+model Notification {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  channel   String
+  title     String
+  message   String
+  read      Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@map("PurelaNotification")
+}
+
+model InventoryLog {
+  id        String   @id @default(cuid())
+  productId String
+  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  change    Int
+  reason    String
+  createdAt DateTime @default(now())
+
+  @@map("PurelaInventoryLog")
+}
+
+model DeliveryTracking {
+  id            String         @id @default(cuid())
+  orderId       String         @unique
+  order         Order          @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  riderId       String?
+  status        DeliveryStatus @default(RIDER_ASSIGNED)
+  trackingCode  String         @unique
+  estimatedTime DateTime?
+  deliveredAt   DateTime?
+  createdAt     DateTime       @default(now())
+
+  @@map("PurelaDeliveryTracking")
+}
+
+model WishlistItem {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  productId String
+  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  createdAt DateTime @default(now())
+
+  @@unique([userId, productId])
+  @@map("PurelaWishlistItem")
+}
+
+model MedicineReminder {
+  id          String   @id @default(cuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  productId   String?
+  product     Product? @relation(fields: [productId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  medicine    String
+  schedule    String
+  nextDoseAt  DateTime
+  refillAt    DateTime?
+  active      Boolean  @default(true)
+
+  @@map("PurelaMedicineReminder")
+}
+
+model ChatMessage {
+  id           String   @id @default(cuid())
+  customerId   String
+  customer     User     @relation("CustomerMessages", fields: [customerId], references: [id])
+  pharmacistId String?
+  pharmacist   User?    @relation("PharmacistMessages", fields: [pharmacistId], references: [id])
+  message      String   @db.Text
+  createdAt    DateTime @default(now())
+
+  @@map("PurelaChatMessage")
+}
